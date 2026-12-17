@@ -15,6 +15,7 @@ export default class extends Controller {
         'imageInput',
         'imageStatus',
         'imageSubmit',
+        'pagesHeading',
         'pageGrid',
         'pageCard',
         'reorderStatus',
@@ -42,6 +43,7 @@ export default class extends Controller {
     }
 
     disconnect() {
+        this.finishPageDrag();
         this.inspectionId += 1;
         this.previewObserver?.disconnect();
         for (const entry of this.pdfDocuments.values()) {
@@ -427,19 +429,83 @@ export default class extends Controller {
         event.dataTransfer.setData('text/plain', this.draggedCard.dataset.pageId);
     }
 
-    overPage(event) {
+    trackPageDrag(event) {
         if (!this.draggedCard) {
             return;
         }
 
-        event.preventDefault();
-        const target = event.currentTarget;
-        if (target === this.draggedCard) {
+        const target = event.target.closest?.('[data-page-id]');
+        this.markPageDrop(target, event.clientX, event.clientY);
+        if (target) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+        }
+
+        this.pageDragPoint = { x: event.clientX, y: event.clientY };
+        if (!this.pageScrollFrame) {
+            this.pageScrollFrame = window.requestAnimationFrame(this.scrollWhileDraggingPage);
+        }
+    }
+
+    scrollWhileDraggingPage = (time) => {
+        this.pageScrollFrame = null;
+        const elapsed = Math.min(32, time - (this.lastPageScrollTime ?? time - 16));
+        this.lastPageScrollTime = null;
+        if (!this.pageDragPoint) {
+            return;
+        }
+
+        const { x, y } = this.pageDragPoint;
+        const height = window.innerHeight;
+        const band = Math.min(200, height / 4);
+        const upward = Math.max(0, band - y);
+        const downward = Math.max(0, y - (height - band));
+        const direction = (downward - upward) / band;
+        if (direction === 0) {
+            return;
+        }
+
+        const gridBounds = this.pageGridTarget.getBoundingClientRect();
+        const remaining = direction < 0
+            ? this.pagesHeadingTarget.getBoundingClientRect().bottom + 8 - gridBounds.top
+            : gridBounds.bottom - height + 24;
+        if (remaining < 1) {
+            return;
+        }
+
+        const step = Math.max(1, (4 + 20 * Math.abs(direction)) * elapsed / 16);
+        const scrollStart = window.scrollY;
+        window.scrollBy({ top: Math.min(remaining, step) * Math.sign(direction), behavior: 'instant' });
+        if (window.scrollY === scrollStart) {
+            return;
+        }
+
+        this.markPageDrop(document.elementFromPoint(x, y)?.closest('[data-page-id]'), x, y);
+        this.lastPageScrollTime = time;
+        this.pageScrollFrame = window.requestAnimationFrame(this.scrollWhileDraggingPage);
+    };
+
+    leavePageDragViewport(event) {
+        if (this.draggedCard && !event.relatedTarget
+            && (event.clientX <= 0 || event.clientX >= window.innerWidth || event.clientY <= 0 || event.clientY >= window.innerHeight)) {
+            this.clearPageDrop();
+            this.stopPageAutoScroll();
+        }
+    }
+
+    stopPageAutoScroll() {
+        window.cancelAnimationFrame(this.pageScrollFrame ?? 0);
+        this.pageScrollFrame = null;
+        this.lastPageScrollTime = null;
+        this.pageDragPoint = null;
+    }
+
+    markPageDrop(target, x, y) {
+        if (!target || target === this.draggedCard) {
             this.clearPageDrop();
             return;
         }
 
-        event.dataTransfer.dropEffect = 'move';
         if (target !== this.dropCard) {
             this.clearPageDrop();
             this.dropCard = target;
@@ -448,16 +514,12 @@ export default class extends Controller {
         const rect = target.getBoundingClientRect();
         const horizontal = window.getComputedStyle(this.pageGridTarget).gridTemplateColumns.includes(' ');
         if (horizontal) {
-            target.dataset.dropSide = event.clientX > rect.left + rect.width / 2 ? 'right' : 'left';
+            target.dataset.dropSide = x > rect.left + rect.width / 2 ? 'right' : 'left';
         } else {
-            target.dataset.dropSide = event.clientY > rect.top + rect.height / 2 ? 'bottom' : 'top';
+            target.dataset.dropSide = y > rect.top + rect.height / 2 ? 'bottom' : 'top';
         }
-    }
 
-    leavePage(event) {
-        if (event.currentTarget === this.dropCard && !this.dropCard.contains(event.relatedTarget)) {
-            this.clearPageDrop();
-        }
+        return target.dataset.dropSide;
     }
 
     dropPage(event) {
@@ -466,9 +528,9 @@ export default class extends Controller {
         }
 
         event.preventDefault();
-        const target = event.currentTarget;
+        const target = event.target.closest?.('[data-page-id]');
         const card = this.draggedCard;
-        const side = target.dataset.dropSide;
+        const side = this.markPageDrop(target, event.clientX, event.clientY);
         this.finishPageDrag();
         if (side) {
             this.placePage(card, target, side === 'right' || side === 'bottom');
@@ -483,6 +545,7 @@ export default class extends Controller {
     }
 
     finishPageDrag() {
+        this.stopPageAutoScroll();
         this.clearPageDrop();
         this.draggedCard?.classList.remove('is-dragging');
         this.draggedCard = null;

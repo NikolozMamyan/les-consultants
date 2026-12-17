@@ -5,6 +5,7 @@
 
 {% block body %}
 <div data-controller="catalog-admin"
+     data-action="dragover@window->catalog-admin#trackPageDrag dragleave@window->catalog-admin#leavePageDragViewport drop@window->catalog-admin#dropPage blur@window->catalog-admin#stopPageAutoScroll"
      data-catalog-admin-worker-url-value="{{ asset('vendor/pdfjs-dist/build/pdf.worker.min.mjs.js') }}"
      data-catalog-admin-reorder-url-value="{{ path('admin_catalog_reorder') }}"
      data-catalog-admin-reorder-token-value="{{ csrf_token('catalog_reorder') }}"
@@ -105,16 +106,16 @@
     </div>
 
     <section class="admin-catalog-pages" id="pages" aria-labelledby="catalog-pages-title">
-        <header>
+        <header data-catalog-admin-target="pagesHeading">
             <div>
                 <h2 id="catalog-pages-title">Pages du catalogue <span>{{ catalogPages|length }}</span></h2>
-                {% if catalogPages|length > 1 %}<p>Glissez les miniatures ou utilisez les flèches. L’ordre est enregistré automatiquement.</p>{% endif %}
+                {% if catalogPages|length > 1 %}<p>Glissez les miniatures ou utilisez les flèches. En glissant, approchez du haut ou du bas pour faire défiler.</p>{% endif %}
             </div>
             <p class="admin-catalog-reorder-status" role="status" data-catalog-admin-target="reorderStatus"></p>
         </header>
         <div class="admin-catalog-page-grid" data-catalog-admin-target="pageGrid">
             {% for catalogPage in catalogPages %}
-                <article class="admin-panel admin-catalog-page" id="page-{{ catalogPage.id }}" data-catalog-admin-target="pageCard" data-page-id="{{ catalogPage.id }}" data-action="dragover->catalog-admin#overPage dragleave->catalog-admin#leavePage drop->catalog-admin#dropPage">
+                <article class="admin-panel admin-catalog-page" id="page-{{ catalogPage.id }}" data-catalog-admin-target="pageCard" data-page-id="{{ catalogPage.id }}">
                     <header class="admin-catalog-page-bar">
                         <span class="admin-catalog-position">Page <strong data-page-position>{{ '%02d'|format(loop.index) }}</strong></span>
                         <div class="admin-catalog-page-order">

@@ -261,6 +261,7 @@ button{cursor:pointer}
 .admin-catalog-page-preview>canvas.has-error{background:#f7edeb}
 .admin-catalog-drag-handle{position:absolute;right:9px;bottom:9px;display:grid;width:28px;height:28px;place-items:center;border:1px solid var(--admin-line);border-radius:7px;background:#fff;color:var(--admin-teal-dark);font-size:18px;pointer-events:none}
 .admin-catalog-page.is-dragging{opacity:.48}
+.admin-catalog-page-grid:has(.is-dragging) .admin-catalog-page:not(.is-dragging)::after{position:absolute;inset:-7px;content:''}
 .admin-catalog-page[data-drop-side]::before{position:absolute;z-index:2;border-radius:4px;background:var(--admin-teal);content:'';pointer-events:none}
 .admin-catalog-page[data-drop-side=left]::before{inset:5px auto 5px -5px;width:4px}
 .admin-catalog-page[data-drop-side=right]::before{inset:5px -5px 5px auto;width:4px}
