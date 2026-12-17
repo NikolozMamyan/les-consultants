@@ -186,9 +186,8 @@ final class CatalogController extends AbstractController
                 $pageTitles,
             );
             $this->addFlash('success', sprintf(
-                '%d PDF%s importé%s en %d page%s.',
+                '%d PDF importé%s en tête du catalogue (%d page%s).',
                 $result['documents'],
-                $result['documents'] > 1 ? 's' : '',
                 $result['documents'] > 1 ? 's' : '',
                 $result['pages'],
                 $result['pages'] > 1 ? 's' : '',
@@ -205,7 +204,7 @@ final class CatalogController extends AbstractController
     {
         $this->validateToken('catalog_reorder', $request);
         try {
-            $this->manager->reorder($this->manager->current(), $request->request->all('pageIds'));
+            $this->manager->reorder($this->manager->current(), $request->getPayload()->all('pageIds'));
 
             return $this->json(['ok' => true]);
         } catch (\InvalidArgumentException $exception) {
@@ -269,7 +268,7 @@ final class CatalogController extends AbstractController
 
     private function validateToken(string $id, Request $request): void
     {
-        if (!$this->isCsrfTokenValid($id, $request->request->getString('_token'))) {
+        if (!$this->isCsrfTokenValid($id, $request->getPayload()->getString('_token'))) {
             throw $this->createAccessDeniedException('Le formulaire a expiré.');
         }
     }

@@ -12,6 +12,9 @@ export default class extends Controller {
         'pdfSubmit',
         'pdfSelection',
         'pdfPreview',
+        'imageInput',
+        'imageStatus',
+        'imageSubmit',
         'pageGrid',
         'pageCard',
         'reorderStatus',
@@ -32,6 +35,9 @@ export default class extends Controller {
         pdfjs.GlobalWorkerOptions.workerSrc = this.workerUrlValue;
         this.pdfDocuments = new Map();
         this.inspectionId = 0;
+        this.openLinkedSection();
+        this.inspectPdf();
+        this.inspectImages();
         this.renderExistingPdfPreviews();
     }
 
@@ -44,6 +50,48 @@ export default class extends Controller {
         this.pdfDocuments.clear();
     }
 
+    openLinkedSection() {
+        const linked = document.getElementById(window.location.hash.slice(1));
+        if (!this.element.contains(linked)) {
+            return;
+        }
+
+        const details = linked.matches('details') ? linked : linked.querySelector('.admin-catalog-page-editor');
+        if (details) {
+            details.open = true;
+        }
+    }
+
+    overFiles(event) {
+        if (!event.dataTransfer.types.includes('Files')) {
+            return;
+        }
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        event.currentTarget.classList.add('is-over');
+    }
+
+    leaveFiles(event) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+            event.currentTarget.classList.remove('is-over');
+        }
+    }
+
+    dropFiles(event) {
+        if (!event.dataTransfer.types.includes('Files')) {
+            return;
+        }
+
+        event.preventDefault();
+        event.currentTarget.classList.remove('is-over');
+        if (event.dataTransfer.files.length > 0) {
+            const input = event.currentTarget.querySelector('input[type="file"]');
+            input.files = event.dataTransfer.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
     async inspectPdf() {
         const files = Array.from(this.pdfInputTarget.files);
         const inspectionId = ++this.inspectionId;
@@ -51,20 +99,26 @@ export default class extends Controller {
         this.pdfPageTitlesTarget.value = '';
         this.pdfFileCountTarget.value = String(files.length);
         this.pdfSelectionTarget.replaceChildren();
-        this.pdfSelectionTarget.hidden = files.length === 0;
+        this.pdfSelectionTarget.hidden = true;
+        this.pdfStatusTarget.classList.remove('is-error');
+        this.pdfSubmitTarget.disabled = true;
 
         if (files.length === 0) {
-            this.pdfStatusTarget.textContent = 'Les documents seront analysés avant l’import.';
-            this.pdfSubmitTarget.disabled = false;
+            this.pdfStatusTarget.textContent = '50 fichiers · 90 Mo et 200 pages par PDF';
             return;
         }
         if (files.length > 50) {
             this.pdfStatusTarget.textContent = 'Sélectionnez au maximum 50 PDF à la fois.';
-            this.pdfSubmitTarget.disabled = true;
+            this.pdfStatusTarget.classList.add('is-error');
+            return;
+        }
+        if (files.some((file) => file.size > 90 * 1024 * 1024 || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)))) {
+            this.pdfStatusTarget.textContent = 'Choisissez des fichiers PDF de 90 Mo maximum.';
+            this.pdfStatusTarget.classList.add('is-error');
             return;
         }
 
-        this.pdfSubmitTarget.disabled = true;
+        this.pdfSelectionTarget.hidden = false;
         this.pdfStatusTarget.textContent = `Analyse de ${files.length} PDF…`;
         const pageCounts = Array(files.length).fill(0);
         const pageTitles = Array.from({ length: files.length }, () => []);
@@ -87,6 +141,11 @@ export default class extends Controller {
                     }
 
                     pageCounts[index] = pdfDocument.numPages;
+                    if (pdfDocument.numPages > 200) {
+                        row.detail.textContent = 'Ce PDF dépasse la limite de 200 pages.';
+                        row.element.classList.add('has-error');
+                        continue;
+                    }
                     for (let number = 1; number <= pdfDocument.numPages; number += 1) {
                         if (inspectionId !== this.inspectionId) return;
                         try {
@@ -121,11 +180,45 @@ export default class extends Controller {
             return;
         }
 
-        const totalPages = pageCounts.reduce((total, count) => total + count, 0);
+        if (pageCounts.some((count) => count > 200)) {
+            this.pdfStatusTarget.textContent = 'Choisissez des PDF de 200 pages maximum.';
+            this.pdfStatusTarget.classList.add('is-error');
+            return;
+        }
+
         this.pdfPageCountsTarget.value = JSON.stringify(pageCounts);
         this.pdfPageTitlesTarget.value = JSON.stringify(pageTitles);
-        this.pdfStatusTarget.textContent = `${files.length} PDF sélectionné${files.length > 1 ? 's' : ''} · ${totalPages || 'nombre de'} page${totalPages > 1 ? 's' : ''} détectée${totalPages > 1 ? 's' : ''}.`;
+        const filesLabel = `${files.length} PDF sélectionné${files.length > 1 ? 's' : ''}`;
+        const totalPages = pageCounts.reduce((total, count) => total + count, 0);
+        this.pdfStatusTarget.textContent = pageCounts.includes(0)
+            ? `${filesLabel}. Le serveur vérifiera les PDF non reconnus.`
+            : `${filesLabel} · ${totalPages} page${totalPages > 1 ? 's' : ''}.`;
         this.pdfSubmitTarget.disabled = false;
+    }
+
+    inspectImages() {
+        const files = Array.from(this.imageInputTarget.files);
+        this.imageStatusTarget.classList.remove('is-error');
+        this.imageSubmitTarget.disabled = true;
+
+        if (files.length === 0) {
+            this.imageStatusTarget.textContent = 'JPG, PNG ou WebP · 15 Mo par image';
+            return;
+        }
+        if (files.length > 50) {
+            this.imageStatusTarget.textContent = 'Sélectionnez au maximum 50 images à la fois.';
+            this.imageStatusTarget.classList.add('is-error');
+            return;
+        }
+        if (files.some((file) => file.size > 15 * 1024 * 1024
+            || (!/^image\/(jpeg|png|webp)$/.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)))) {
+            this.imageStatusTarget.textContent = 'Choisissez des images JPG, PNG ou WebP de 15 Mo maximum.';
+            this.imageStatusTarget.classList.add('is-error');
+            return;
+        }
+
+        this.imageStatusTarget.textContent = files.length === 1 ? files[0].name : `${files.length} images sélectionnées.`;
+        this.imageSubmitTarget.disabled = false;
     }
 
     async extractPdfPageTitle(pdfDocument, pageNumber) {
@@ -329,7 +422,6 @@ export default class extends Controller {
             return;
         }
 
-        this.originalOrder = this.currentPageIds();
         this.draggedCard.classList.add('is-dragging');
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', this.draggedCard.dataset.pageId);
@@ -343,36 +435,93 @@ export default class extends Controller {
         event.preventDefault();
         const target = event.currentTarget;
         if (target === this.draggedCard) {
+            this.clearPageDrop();
             return;
         }
 
+        event.dataTransfer.dropEffect = 'move';
+        if (target !== this.dropCard) {
+            this.clearPageDrop();
+            this.dropCard = target;
+        }
+
         const rect = target.getBoundingClientRect();
-        const after = event.clientY > rect.top + (rect.height / 2)
-            || (Math.abs(event.clientY - (rect.top + rect.height / 2)) < rect.height / 3 && event.clientX > rect.left + (rect.width / 2));
-        this.pageGridTarget.insertBefore(this.draggedCard, after ? target.nextSibling : target);
-        this.updateDisplayedPositions();
+        const horizontal = window.getComputedStyle(this.pageGridTarget).gridTemplateColumns.includes(' ');
+        if (horizontal) {
+            target.dataset.dropSide = event.clientX > rect.left + rect.width / 2 ? 'right' : 'left';
+        } else {
+            target.dataset.dropSide = event.clientY > rect.top + rect.height / 2 ? 'bottom' : 'top';
+        }
+    }
+
+    leavePage(event) {
+        if (event.currentTarget === this.dropCard && !this.dropCard.contains(event.relatedTarget)) {
+            this.clearPageDrop();
+        }
     }
 
     dropPage(event) {
-        event.preventDefault();
-    }
-
-    async finishPageDrag() {
         if (!this.draggedCard) {
             return;
         }
 
-        this.draggedCard.classList.remove('is-dragging');
+        event.preventDefault();
+        const target = event.currentTarget;
+        const card = this.draggedCard;
+        const side = target.dataset.dropSide;
+        this.finishPageDrag();
+        if (side) {
+            this.placePage(card, target, side === 'right' || side === 'bottom');
+        }
+    }
+
+    clearPageDrop() {
+        if (this.dropCard) {
+            delete this.dropCard.dataset.dropSide;
+            this.dropCard = null;
+        }
+    }
+
+    finishPageDrag() {
+        this.clearPageDrop();
+        this.draggedCard?.classList.remove('is-dragging');
         this.draggedCard = null;
-        if (this.originalOrder.join(',') === this.currentPageIds().join(',')) {
+    }
+
+    movePage(event) {
+        event.preventDefault();
+        if (this.isSavingOrder || this.draggedCard) {
             return;
         }
 
+        const card = event.currentTarget.closest('[data-page-id]');
+        const after = event.params.direction === 'down';
+        const target = after ? card.nextElementSibling : card.previousElementSibling;
+        if (target) {
+            this.placePage(card, target, after);
+        }
+    }
+
+    async placePage(card, target, after) {
+        const nextCard = after ? target.nextElementSibling : target;
+        if (nextCard === card || nextCard === card.nextElementSibling) {
+            return;
+        }
+
+        const originalOrder = this.pageCardTargets;
+        const focusedElement = card.contains(document.activeElement) ? document.activeElement : null;
+        this.pageGridTarget.insertBefore(card, nextCard);
+        this.updateDisplayedPositions();
+        if (focusedElement?.disabled) {
+            card.querySelector('[data-page-move]:not(:disabled)').focus();
+        } else {
+            focusedElement?.focus();
+        }
+
         this.isSavingOrder = true;
+        this.reorderStatusTarget.classList.remove('is-error');
         this.reorderStatusTarget.textContent = 'Enregistrement du nouvel ordre…';
-        const body = new URLSearchParams();
-        body.set('_token', this.reorderTokenValue);
-        this.currentPageIds().forEach((id) => body.append('pageIds[]', id));
+        let failureMessage = 'L’ordre n’a pas été enregistré. Réessayez.';
 
         try {
             const response = await fetch(this.reorderUrlValue, {
@@ -380,43 +529,40 @@ export default class extends Controller {
                 credentials: 'same-origin',
                 headers: {
                     Accept: 'application/json',
-                    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                    'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                 },
-                body,
+                body: JSON.stringify({
+                    _token: this.reorderTokenValue,
+                    pageIds: this.pageCardTargets.map((page) => page.dataset.pageId),
+                }),
             });
-            if (!response.ok) {
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                failureMessage = result.message || failureMessage;
                 throw new Error('Unable to save page order');
             }
-            this.reorderStatusTarget.textContent = 'Ordre enregistré';
+            this.reorderStatusTarget.textContent = 'Ordre enregistré.';
         } catch {
-            const cardsById = new Map(this.pageCardTargets.map((card) => [card.dataset.pageId, card]));
-            this.originalOrder.forEach((id) => this.pageGridTarget.append(cardsById.get(id)));
+            const activeElement = document.activeElement;
+            this.pageGridTarget.append(...originalOrder);
             this.updateDisplayedPositions();
-            this.reorderStatusTarget.textContent = 'Ordre non enregistré · réessayez';
+            if (this.pageGridTarget.contains(activeElement) && !activeElement.disabled) {
+                activeElement.focus({ preventScroll: true });
+            }
+            this.reorderStatusTarget.classList.add('is-error');
+            this.reorderStatusTarget.textContent = failureMessage;
         } finally {
             this.isSavingOrder = false;
         }
     }
 
-    currentPageIds() {
-        return Array.from(this.pageGridTarget.querySelectorAll('[data-page-id]'), (card) => card.dataset.pageId);
-    }
-
     updateDisplayedPositions() {
-        const cards = Array.from(this.pageGridTarget.querySelectorAll('[data-page-id]'));
+        const cards = this.pageCardTargets;
         cards.forEach((card, index) => {
-            const badge = card.querySelector('.admin-catalog-page-preview > i');
-            if (badge) {
-                badge.textContent = String(index + 1).padStart(2, '0');
-            }
-            const movementButtons = card.querySelectorAll('footer > div form button');
-            if (movementButtons[0]) {
-                movementButtons[0].disabled = index === 0;
-            }
-            if (movementButtons[1]) {
-                movementButtons[1].disabled = index === cards.length - 1;
-            }
+            card.querySelector('[data-page-position]').textContent = String(index + 1).padStart(2, '0');
+            card.querySelector('[data-page-move="up"]').disabled = index === 0;
+            card.querySelector('[data-page-move="down"]').disabled = index === cards.length - 1;
         });
     }
 }

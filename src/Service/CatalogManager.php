@@ -8,6 +8,7 @@ use App\Entity\Catalog;
 use App\Entity\CatalogPage;
 use App\Repository\CatalogPageRepository;
 use App\Repository\CatalogRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -208,42 +209,46 @@ final readonly class CatalogManager
             $pageCounts[$index] = $pageCount;
         }
 
-        $position = $this->prepareImport($catalog, array_sum($pageCounts));
-        $totalPages = 0;
+        $totalPages = array_sum($pageCounts);
         $storedPaths = [];
 
         try {
             foreach ($files as $index => $file) {
-                $pageCount = $pageCounts[$index];
-                $pdfPath = $this->storePdf($file);
-                $storedPaths[] = $pdfPath;
-                $originalName = $this->originalFilename($file);
-                $fallbackTitle = pathinfo($originalName, PATHINFO_FILENAME);
-                $baseTitle = 1 === count($files) ? trim($requestedTitle) : '';
-                $baseTitle = mb_substr('' !== $baseTitle ? $baseTitle : ('' !== trim($fallbackTitle) ? $fallbackTitle : 'Catalogue'), 0, 150);
-                $pageTitles = $requestedPageTitles[$index] ?? [];
-                if (!is_array($pageTitles)) {
-                    $pageTitles = [];
-                }
-
-                for ($number = 1; $number <= $pageCount; ++$number) {
-                    $title = 1 === $pageCount ? $baseTitle : sprintf('%s · page %d', $baseTitle, $number);
-                    $pageTitle = $pageTitles[$number - 1] ?? null;
-                    if (is_string($pageTitle) && '' !== trim($pageTitle) && !(1 === $pageCount && 1 === count($files) && '' !== trim($requestedTitle))) {
-                        $title = trim($pageTitle);
-                    }
-                    $page = (new CatalogPage($catalog, $position++))
-                        ->setTitle(mb_substr($title, 0, 180))
-                        ->setPdfPath($pdfPath)
-                        ->setPdfOriginalName($originalName)
-                        ->setPdfPage($number);
-                    $this->entityManager->persist($page);
-                    ++$totalPages;
-                }
+                $storedPaths[$index] = $this->storePdf($file);
             }
 
-            $catalog->touch();
-            $this->entityManager->flush();
+            $this->entityManager->wrapInTransaction(function () use ($catalog, $files, $pageCounts, $totalPages, $storedPaths, $requestedTitle, $requestedPageTitles): void {
+                $this->entityManager->lock($catalog, LockMode::PESSIMISTIC_WRITE);
+                $position = $this->prepareImport($catalog, $totalPages, prepend: true);
+
+                foreach ($files as $index => $file) {
+                    $pageCount = $pageCounts[$index];
+                    $originalName = $this->originalFilename($file);
+                    $fallbackTitle = pathinfo($originalName, PATHINFO_FILENAME);
+                    $baseTitle = 1 === count($files) ? trim($requestedTitle) : '';
+                    $baseTitle = mb_substr('' !== $baseTitle ? $baseTitle : ('' !== trim($fallbackTitle) ? $fallbackTitle : 'Catalogue'), 0, 150);
+                    $pageTitles = $requestedPageTitles[$index] ?? [];
+                    if (!is_array($pageTitles)) {
+                        $pageTitles = [];
+                    }
+
+                    for ($number = 1; $number <= $pageCount; ++$number) {
+                        $title = 1 === $pageCount ? $baseTitle : sprintf('%s · page %d', $baseTitle, $number);
+                        $pageTitle = $pageTitles[$number - 1] ?? null;
+                        if (is_string($pageTitle) && '' !== trim($pageTitle) && !(1 === $pageCount && 1 === count($files) && '' !== trim($requestedTitle))) {
+                            $title = trim($pageTitle);
+                        }
+                        $page = (new CatalogPage($catalog, $position++))
+                            ->setTitle(mb_substr($title, 0, 180))
+                            ->setPdfPath($storedPaths[$index])
+                            ->setPdfOriginalName($originalName)
+                            ->setPdfPage($number);
+                        $this->entityManager->persist($page);
+                    }
+                }
+
+                $catalog->touch();
+            });
         } catch (\Throwable $exception) {
             foreach ($storedPaths as $storedPath) {
                 $this->deleteUpload($storedPath);
@@ -356,12 +361,20 @@ final readonly class CatalogManager
         $this->deleteUnusedMedia($oldImage, $oldPdf);
     }
 
-    private function prepareImport(Catalog $catalog, int $pageCount): int
+    private function prepareImport(Catalog $catalog, int $pageCount, bool $prepend = false): int
     {
         $pages = $this->pages->findForCatalog($catalog);
         if ([] === $pages) {
             $this->restoreDefaultPages($catalog);
             $pages = $this->pages->findForCatalog($catalog);
+        }
+
+        if ($prepend) {
+            foreach ($pages as $index => $page) {
+                $page->setPosition($pageCount + $index + 1);
+            }
+
+            return 1;
         }
 
         $position = $this->pages->nextPosition($catalog);

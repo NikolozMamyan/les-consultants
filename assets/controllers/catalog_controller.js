@@ -60,8 +60,8 @@ export default class extends Controller {
         this.pdfDocuments?.clear();
     }
 
-    previous() { this.pageFlip?.flipPrev('top'); }
-    next() { this.pageFlip?.flipNext('top'); }
+    previous() { this.flipFromNavigation((book) => book.flipPrev('top')); }
+    next() { this.flipFromNavigation((book) => book.flipNext('top')); }
     first() { this.goToIndex(0); }
     last() { this.goToIndex(this.pageTargets.length - 1); }
 
@@ -72,8 +72,22 @@ export default class extends Controller {
 
     goToIndex(index) {
         const safeIndex = Math.max(0, Math.min(index, this.pageTargets.length - 1));
-        this.pageFlip?.flip(safeIndex, 'top');
+        this.flipFromNavigation((book) => book.flip(safeIndex, 'top'));
         this.update(safeIndex);
+    }
+
+    flipFromNavigation(flip) {
+        if (!this.pageFlip) return;
+
+        const settings = this.pageFlip.getSettings();
+        const disableFlipByClick = settings.disableFlipByClick;
+        // PageFlip applies the corner check to programmatic turns as well as clicks on the page.
+        settings.disableFlipByClick = false;
+        try {
+            flip(this.pageFlip);
+        } finally {
+            settings.disableFlipByClick = disableFlipByClick;
+        }
     }
 
     update(index, announce = true) {
